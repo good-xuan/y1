@@ -8,10 +8,11 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/openwrt/imagebuilder:ramips-mt7620-25.12.7
+      options: --user root
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Build OpenWrt 25.12.7 Image
         run: |
@@ -23,7 +24,7 @@ jobs:
           cp -v bin/targets/ramips/mt7620/*lenovo_newifi-y1* "${{ github.workspace }}/output/"
 
       - name: Upload Firmware Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openwrt-25.12.7-lenovo-y1
           path: output/*

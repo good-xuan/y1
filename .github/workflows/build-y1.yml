@@ -36,6 +36,7 @@ jobs:
           fi
 
           mkdir -p out
+          chmod 777 out
           docker run --rm \
             -v "${PWD}/out:/builder/bin/targets/ramips/mt7620" \
             "${IMAGE}" \

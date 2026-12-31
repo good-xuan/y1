@@ -35,19 +35,60 @@ jobs:
             docker pull "${IMAGE}"
           fi
 
+          # 1. 预置初始化脚本（默认 LAN IP、时区、主机名、软件流卸载）
+          mkdir -p files/etc/uci-defaults
+          cat << 'EOF' > files/etc/uci-defaults/99-custom
+          #!/bin/sh
+          # 默认 LAN IP: 192.168.254.1/24
+          uci set network.lan.ipaddr='192.168.254.1'
+          uci set network.lan.netmask='255.255.255.0'
+          uci commit network
+
+          # 主机名与时区
+          uci set system.@system[0].hostname='Newifi-Y1'
+          uci set system.@system[0].zonename='Asia/Shanghai'
+          uci set system.@system[0].timezone='CST-8'
+          uci commit system
+
+          # 开启软件流卸载，降低 MT7620A 转发 CPU 占用
+          uci set firewall.@defaults[0].flow_offloading='1'
+          uci commit firewall
+
+          exit 0
+          EOF
+          chmod 755 files/etc/uci-defaults/99-custom
+
+          # 2. 热插拔脚本：无线接口上线时自动关闭省电模式（适配接口名变化/热插拔）
+          mkdir -p files/etc/hotplug.d/net
+          cat << 'EOF' > files/etc/hotplug.d/net/99-disable-powersave
+          #!/bin/sh
+          [ "${ACTION}" = "add" ] || exit 0
+          [ -n "${INTERFACE}" ] || exit 0
+          if [ -d "/sys/class/net/${INTERFACE}/wireless" ]; then
+            iw dev "${INTERFACE}" set power_save off 2>/dev/null || true
+          fi
+          EOF
+          chmod 755 files/etc/hotplug.d/net/99-disable-powersave
+
+          # 3. 执行打包
           mkdir -p out
           chmod 777 out
           docker run --rm \
             -v "${PWD}/out:/builder/bin/targets/ramips/mt7620" \
+            -v "${PWD}/files:/builder/files:ro" \
             "${IMAGE}" \
             make image \
               PROFILE="lenovo_newifi-y1" \
-              PACKAGES="luci luci-i18n-base-zh-cn \
+              FILES="/builder/files" \
+              DISABLED_SERVICES="odhcpd" \
+              PACKAGES="-ppp -ppp-mod-pppoe \
+                luci luci-i18n-base-zh-cn \
                 kmod-mt76 \
-                kmod-usb2 kmod-usb-ohci kmod-usb-uhci \
+                kmod-usb2 \
                 kmod-rt2800-usb rt2800-usb-firmware \
-                usbutils iw-full \
-                relayd luci-proto-relay" \
+                usbutils \
+                relayd luci-proto-relay \
+                watchcat luci-app-watchcat luci-i18n-watchcat-zh-cn" \
               EXTRA_IMAGE_NAME="rt3070-bridge"
 
           ls -lh out/

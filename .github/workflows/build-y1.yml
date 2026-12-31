@@ -29,21 +29,46 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential libncurses-dev zlib1g-dev gawk git \
             gettext libssl-dev xsltproc rsync wget unzip python3 \
-            file zstd xz-utils
+            file zstd xz-utils curl
 
       - name: Download and extract OpenWrt ImageBuilder
+        timeout-minutes: 5
         env:
           VER: ${{ inputs.openwrt_version }}
         run: |
-          BASE_URL="https://downloads.openwrt.org/releases/${VER}/targets/ramips/mt7620"
           if [ "${VER%%.*}" -ge 25 ]; then
             ARCHIVE="openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64.tar.zst"
           else
             ARCHIVE="openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64.tar.xz"
           fi
-          wget -q "${BASE_URL}/${ARCHIVE}"
+
+          URLS=(
+            "https://downloads.openwrt.org/releases/${VER}/targets/ramips/mt7620/${ARCHIVE}"
+            "https://archive.openwrt.org/releases/${VER}/targets/ramips/mt7620/${ARCHIVE}"
+          )
+
+          DOWNLOADED=0
+          for URL in "${URLS[@]}"; do
+            echo "Downloading: ${URL}"
+            if curl -fL --http1.1 --connect-timeout 15 --speed-limit 51200 --speed-time 15 \
+              --retry 2 -o "${ARCHIVE}" "${URL}"; then
+              DOWNLOADED=1
+              break
+            fi
+            echo "Failed or too slow, trying next mirror..."
+            rm -f "${ARCHIVE}"
+          done
+
+          if [ "${DOWNLOADED}" -ne 1 ]; then
+            echo "All mirrors failed."
+            exit 1
+          fi
+
+          ls -lh "${ARCHIVE}"
+          echo "Extracting..."
           tar -xf "${ARCHIVE}"
           mv "openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64" imagebuilder
+          echo "Done."
 
       - name: Build firmware image
         env:

@@ -23,73 +23,39 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential libncurses-dev zlib1g-dev gawk git \
-            gettext libssl-dev xsltproc rsync wget unzip python3 \
-            file zstd xz-utils curl
-
-      - name: Download and extract OpenWrt ImageBuilder
-        timeout-minutes: 5
+      - name: Build firmware with official OpenWrt ImageBuilder container
         env:
           VER: ${{ inputs.openwrt_version }}
         run: |
-          if [ "${VER%%.*}" -ge 25 ]; then
-            ARCHIVE="openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64.tar.zst"
-          else
-            ARCHIVE="openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64.tar.xz"
+          IMAGE="ghcr.io/openwrt/imagebuilder:ramips-mt7620-${VER}"
+          echo "Pulling container: ${IMAGE}"
+          if ! docker pull "${IMAGE}"; then
+            echo "GHCR failed, falling back to Docker Hub..."
+            IMAGE="openwrt/imagebuilder:ramips-mt7620-${VER}"
+            docker pull "${IMAGE}"
           fi
 
-          URLS=(
-            "https://downloads.openwrt.org/releases/${VER}/targets/ramips/mt7620/${ARCHIVE}"
-            "https://archive.openwrt.org/releases/${VER}/targets/ramips/mt7620/${ARCHIVE}"
-          )
+          mkdir -p out
+          docker run --rm \
+            -v "${PWD}/out:/builder/bin/targets/ramips/mt7620" \
+            "${IMAGE}" \
+            make image \
+              PROFILE="lenovo_newifi-y1" \
+              PACKAGES="luci luci-i18n-base-zh-cn \
+                kmod-mt76 \
+                kmod-usb2 kmod-usb-ohci kmod-usb-uhci \
+                kmod-rt2800-usb rt2800-usb-firmware \
+                usbutils iw-full \
+                relayd luci-proto-relay" \
+              EXTRA_IMAGE_NAME="rt3070-bridge"
 
-          DOWNLOADED=0
-          for URL in "${URLS[@]}"; do
-            echo "Downloading: ${URL}"
-            if curl -fL --http1.1 --connect-timeout 15 --speed-limit 51200 --speed-time 15 \
-              --retry 2 -o "${ARCHIVE}" "${URL}"; then
-              DOWNLOADED=1
-              break
-            fi
-            echo "Failed or too slow, trying next mirror..."
-            rm -f "${ARCHIVE}"
-          done
-
-          if [ "${DOWNLOADED}" -ne 1 ]; then
-            echo "All mirrors failed."
-            exit 1
-          fi
-
-          ls -lh "${ARCHIVE}"
-          echo "Extracting..."
-          tar -xf "${ARCHIVE}"
-          mv "openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64" imagebuilder
-          echo "Done."
-
-      - name: Build firmware image
-        env:
-          VER: ${{ inputs.openwrt_version }}
-        run: |
-          cd imagebuilder
-          make image \
-            PROFILE="lenovo_newifi-y1" \
-            PACKAGES="luci luci-i18n-base-zh-cn \
-              kmod-mt76 \
-              kmod-usb2 kmod-usb-ohci kmod-usb-uhci \
-              kmod-rt2800-usb rt2800-usb-firmware \
-              usbutils iw-full \
-              relayd luci-proto-relay" \
-            EXTRA_IMAGE_NAME="rt3070-bridge"
+          ls -lh out/
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
           name: newifi-y1-${{ inputs.openwrt_version }}-rt3070
           path: |
-            imagebuilder/bin/targets/ramips/mt7620/*lenovo_newifi-y1*
+            out/*lenovo_newifi-y1*
           if-no-files-found: error
           retention-days: 14

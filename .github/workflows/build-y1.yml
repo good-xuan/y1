@@ -1,7 +1,7 @@
 name: Build OpenWrt 25.12.7 for Lenovo Y1
 
 on:
-  workflow_dispatch: # 在 GitHub Actions 网页端手动点击运行
+  workflow_dispatch:
 
 jobs:
   build:
@@ -11,20 +11,21 @@ jobs:
       options: --user root
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
       - name: Build OpenWrt 25.12.7 Image
         run: |
+          set -e
           cd /builder
           make image PROFILE="lenovo_newifi-y1" \
-            PACKAGES="luci-proto-wireguard kmod-rt2800-usb luci-i18n-watchcat-zh-cn luci-i18n-base-zh-cn"
+            PACKAGES="kmod-rt2800-usb usbutils luci-i18n-base-zh-cn"
 
           mkdir -p "${{ github.workspace }}/output"
           cp -v bin/targets/ramips/mt7620/*lenovo_newifi-y1* "${{ github.workspace }}/output/"
+          ls -lh "${{ github.workspace }}/output/"
 
       - name: Upload Firmware Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: openwrt-25.12.7-lenovo-y1
-          path: output/*
+          path: output/*.bin
+          archive: false
+          if-no-files-found: error

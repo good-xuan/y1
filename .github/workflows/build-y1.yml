@@ -1,31 +1,70 @@
-name: Build OpenWrt 25.12.7 for Lenovo Y1
+name: Build OpenWrt for Newifi Y1 (R6830)
 
 on:
   workflow_dispatch:
+    inputs:
+      openwrt_version:
+        description: "OpenWrt 版本"
+        required: true
+        default: "25.12.7"
+        type: choice
+        options:
+          - "25.12.7"
+          - "24.10.8"
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    container:
-      image: ghcr.io/openwrt/imagebuilder:ramips-mt7620-25.12.7
-      options: --user root
 
     steps:
-      - name: Build OpenWrt 25.12.7 Image
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install build dependencies
         run: |
-          set -e
-          cd /builder
-          make image PROFILE="lenovo_newifi-y1" \
-            PACKAGES="kmod-rt2800-usb usbutils luci-i18n-base-zh-cn"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential libncurses-dev zlib1g-dev gawk git \
+            gettext libssl-dev xsltproc rsync wget unzip python3 \
+            file zstd xz-utils
 
-          mkdir -p "${{ github.workspace }}/output"
-          cp -v bin/targets/ramips/mt7620/*lenovo_newifi-y1* "${{ github.workspace }}/output/"
-          ls -lh "${{ github.workspace }}/output/"
+      - name: Download and extract OpenWrt ImageBuilder
+        env:
+          VER: ${{ inputs.openwrt_version }}
+        run: |
+          BASE_URL="https://downloads.openwrt.org/releases/${VER}/targets/ramips/mt7620"
+          if [ "${VER%%.*}" -ge 25 ]; then
+            ARCHIVE="openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64.tar.zst"
+          else
+            ARCHIVE="openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64.tar.xz"
+          fi
+          wget -q "${BASE_URL}/${ARCHIVE}"
+          tar -xf "${ARCHIVE}"
+          mv "openwrt-imagebuilder-${VER}-ramips-mt7620.Linux-x86_64" imagebuilder
 
-      - name: Upload Firmware Artifacts
+      - name: Build firmware image
+        env:
+          VER: ${{ inputs.openwrt_version }}
+        run: |
+          cd imagebuilder
+          make image \
+            PROFILE="lenovo_newifi-y1" \
+            PACKAGES="luci luci-i18n-base-zh-cn \
+              kmod-mt76 \
+              kmod-usb2 kmod-usb-ohci kmod-usb-uhci \
+              kmod-rt2800-usb rt2800-usb-firmware \
+              usbutils iw-full \
+              relayd luci-proto-relay" \
+            EXTRA_IMAGE_NAME="rt3070-bridge"
+
+      - name: Upload firmware artifact
         uses: actions/upload-artifact@v7
         with:
-          name: openwrt-25.12.7-lenovo-y1
-          path: output/*.bin
-          archive: false
+          name: newifi-y1-${{ inputs.openwrt_version }}-rt3070
+          path: |
+            imagebuilder/bin/targets/ramips/mt7620/*lenovo_newifi-y1*
           if-no-files-found: error
+          retention-days: 14

@@ -19,6 +19,7 @@ on:
         options:
           - "25.12.7"
           - "24.10.8"
+          - "23.05.6"
 
 permissions:
   contents: read
